@@ -173,7 +173,7 @@ apply_theme() {
   local wallpapers=""
   local theme_data=""
   local wallpaper_file="$install_dir/.config/cosmic/com.system76.CosmicSettings.Wallpaper/v1/current-folder"
-  local background_file="$install_dir/.config/cosmic/com.system76.CosmicBackground/v1/all"
+  local cosmic_config_dir="$install_dir/.config/cosmic"
   local bravethemespolicyfile="/etc/brave/policies/managed/themes.json"
 
   require_theme_config
@@ -255,10 +255,26 @@ apply_theme() {
 
   # 6. COSMIC wallpapers
   if [ -n "$wallpapers" ]; then
+    # current-folder only tells cosmic-settings which folder to display in its grid
     mkdir -p "$(dirname "$wallpaper_file")"
     printf 'Some("%s")\n' "$wallpapers" >"$wallpaper_file"
-    if [ -f "$background_file" ]; then
-      sed -i "s|source: Path(\".*\")|source: Path(\"$wallpapers\")|" "$background_file"
+
+    # Since COSMIC 1.12, cosmic-bg watches the per-mode background configs
+    # (com.system76.CosmicBackground.Dark/.Light), not the shared
+    # com.system76.CosmicBackground which is only used to seed them at startup.
+    # Update every background entry containing a source so the running
+    # cosmic-bg reloads it, skipping "base" files (theme bundle defaults).
+    local bg_file=""
+    local updated=0
+    while IFS= read -r -d '' bg_file; do
+      if grep -q 'source: Path(' "$bg_file"; then
+        sed -i "s|source: Path(\".*\")|source: Path(\"$wallpapers\")|" "$bg_file"
+        updated=1
+      fi
+    done < <(find "$cosmic_config_dir" -type f \
+      -path '*/com.system76.CosmicBackground*/v1/*' ! -name base -print0 2>/dev/null)
+    if [ "$updated" -eq 1 ]; then
+      echo -e "COSMIC wallpapers: $wallpapers"
     else
       echo -e "${RED}COSMIC wallpaper source could not be updated!${NC}"
     fi
